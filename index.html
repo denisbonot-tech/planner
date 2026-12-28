@@ -1,2 +1,1615 @@
-# planner
-Application pour créer des plans
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rénov'Plan Studio — Éditeur de plans 2D &amp; Vectorisation</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Polices Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            cad: {
+              bg: '#090e15',
+              panel: '#0f1722',
+              panel2: '#15202e',
+              border: '#223247',
+              accent: '#10b981',
+              accentHover: '#059669',
+              teal: '#0d9488',
+              cyan: '#06b6d4',
+              amber: '#f59e0b',
+              danger: '#ef4444',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090e15;
+      color: #e2e8f0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .canvas-container {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      background-color: #0b111a;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f1722; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      background: #223247;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      border: 2px solid #090e15;
+      box-shadow: 0 0 0 1px rgba(16,185,129,0.5);
+    }
+    .tool-btn {
+      transition: all 0.15s ease;
+    }
+    .tool-btn.active {
+      background: linear-gradient(135deg, #059669, #047857);
+      color: #ffffff;
+      border-color: #34d399;
+      box-shadow: 0 0 14px rgba(16,185,129,0.35);
+    }
+    .toast-enter {
+      animation: toastSlide 0.25s ease-out forwards;
+    }
+    @keyframes toastSlide {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-cad-bg text-slate-200 font-sans">
+
+  <!-- ==================== BARRE SUPÉRIEURE ==================== -->
+  <header class="h-14 shrink-0 bg-cad-panel border-b border-cad-border flex items-center justify-between px-3 gap-2 z-20">
+    <!-- Logo & Titre -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center shadow-lg shadow-emerald-950/60 shrink-0">
+        <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 21h18"/>
+          <path d="M5 21V7l7-4 7 4v14"/>
+          <path d="M9 21v-6h6v6"/>
+          <path d="M9 10h6"/>
+        </svg>
+      </div>
+      <div class="truncate">
+        <div class="text-sm font-bold tracking-tight text-white leading-tight flex items-center gap-2">
+          Rénov'Plan Studio
+          <span class="hidden sm:inline-block text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            Rénov'Habitat 3D
+          </span>
+        </div>
+        <div class="text-[11px] text-slate-400 truncate">Plan interactif &bull; Pas de 5 cm &bull; Vectorisation auto</div>
+      </div>
+    </div>
+
+    <!-- Groupe Central : Historique, Zoom, Snap, Cotes -->
+    <div class="hidden lg:flex items-center gap-1 bg-cad-panel2 border border-cad-border rounded-lg p-1">
+      <button id="btnUndo" title="Annuler (Ctrl+Z)" class="p-1.5 rounded hover:bg-slate-700/70 text-slate-300 disabled:opacity-30 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+      </button>
+      <button id="btnRedo" title="Rétablir (Ctrl+Y)" class="p-1.5 rounded hover:bg-slate-700/70 text-slate-300 disabled:opacity-30 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+      </button>
+      <div class="w-px h-5 bg-cad-border mx-0.5"></div>
+      <button id="btnZoomOut" title="Dézoomer" class="p-1.5 rounded hover:bg-slate-700/70 text-slate-300 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
+      </button>
+      <span id="zoomLabel" class="text-xs font-mono text-slate-300 w-12 text-center select-none">100%</span>
+      <button id="btnZoomIn" title="Zoomer" class="p-1.5 rounded hover:bg-slate-700/70 text-slate-300 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+      </button>
+      <button id="btnFitView" title="Centrer la vue" class="px-2 py-1 text-[11px] font-medium rounded hover:bg-slate-700/70 text-slate-300 transition">
+        Centrer
+      </button>
+      <div class="w-px h-5 bg-cad-border mx-0.5"></div>
+      <button id="btnToggleSnap" title="Aimantage / Pas de 5 cm" class="px-2 py-1 text-[11px] font-medium rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 transition">
+        Snap 5 cm
+      </button>
+      <button id="btnToggleDims" title="Afficher/Masquer les cotes" class="px-2 py-1 text-[11px] font-medium rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">
+        Cotes
+      </button>
+      <button id="btnToggleLabels" title="Afficher/Masquer les pièces" class="px-2 py-1 text-[11px] font-medium rounded bg-slate-700/60 text-slate-200 border border-slate-600 transition">
+        Pièces
+      </button>
+    </div>
+
+    <!-- Groupe Droit : + Ajouter plan, Import/Export -->
+    <div class="flex items-center gap-1.5">
+      <button id="btnOpenAddPlan" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 shadow-lg shadow-emerald-900/40 border border-emerald-400/40 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        <span>+ Ajouter plan</span>
+      </button>
+      <button id="btnImportJson" title="Importer un fichier JSON" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cad-border text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+        <span class="hidden xl:inline">Importer JSON</span>
+      </button>
+      <button id="btnExportJson" title="Exporter JSON (compatible Rénov'Habitat 3D)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cad-border text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+        <span class="hidden sm:inline">JSON</span>
+      </button>
+      <button id="btnExportPng" title="Exporter en image PNG" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cad-border text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+        <span class="hidden sm:inline">PNG</span>
+      </button>
+    </div>
+
+    <input type="file" id="jsonFileInput" accept="application/json,.json" class="hidden" />
+  </header>
+
+  <!-- ==================== ZONE PRINCIPALE ==================== -->
+  <div class="flex flex-1 min-h-0 overflow-hidden relative">
+
+    <!-- BARRE D'OUTILS VERTICALE (GAUCHE) -->
+    <aside class="w-16 sm:w-[74px] shrink-0 bg-cad-panel border-r border-cad-border flex flex-col items-center py-3 gap-2 z-10 overflow-y-auto">
+      <button data-tool="select" class="tool-btn active w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Sélection / Déplacer / Redimensionner (V)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="m13 13 6 6"/></svg>
+        <span class="text-[9px] font-medium">Sélect.</span>
+      </button>
+
+      <button data-tool="pan" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Déplacer la vue / Main (H)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+        <span class="text-[9px] font-medium">Main</span>
+      </button>
+
+      <div class="w-8 h-px bg-cad-border my-0.5"></div>
+
+      <button data-tool="wall-ext" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Mur extérieur porteur 20 cm (M)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="8" rx="1"/><path d="M7 8v8M12 8v8M17 8v8"/></svg>
+        <span class="text-[9px] font-medium">Mur ext.</span>
+      </button>
+
+      <button data-tool="wall-int" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Cloison intérieure 10 cm (C)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="18" height="4" rx="1"/></svg>
+        <span class="text-[9px] font-medium">Cloison</span>
+      </button>
+
+      <button data-tool="door" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Ajouter une porte 80 cm (P)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16"/><path d="M6 20V6a2 2 0 0 1 2-2h8"/><path d="M6 6l8 14"/><path d="M14 20a8 8 0 0 0-8-8"/></svg>
+        <span class="text-[9px] font-medium">Porte</span>
+      </button>
+
+      <button data-tool="window" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Ajouter une fenêtre 120 cm (F)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="10" rx="1"/><path d="M3 12h18"/><path d="M12 7v10"/></svg>
+        <span class="text-[9px] font-medium">Fenêtre</span>
+      </button>
+
+      <button data-tool="room" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white hover:border-slate-500 flex flex-col items-center justify-center gap-0.5" title="Ajouter une étiquette de pièce (R)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>
+        <span class="text-[9px] font-medium">Pièce</span>
+      </button>
+
+      <div class="w-8 h-px bg-cad-border my-0.5"></div>
+
+      <button data-tool="erase" class="tool-btn w-12 h-12 rounded-xl border border-cad-border bg-cad-panel2 text-rose-400 hover:text-rose-300 hover:border-rose-500/60 flex flex-col items-center justify-center gap-0.5" title="Gomme / Supprimer un élément (E)">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+        <span class="text-[9px] font-medium">Gomme</span>
+      </button>
+
+      <div class="mt-auto pt-2 flex flex-col items-center gap-1.5">
+        <button id="btnLoadImg2549" title="Recharger le plan IMG_2549 (T5 – 867×1292 cm)" class="w-12 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/25 text-[9px] font-semibold text-emerald-300 transition text-center leading-tight">
+          IMG<br/>2549
+        </button>
+      </div>
+    </aside>
+
+    <!-- ZONE CANVAS 2D INTERACTIF -->
+    <main class="canvas-container" id="canvasContainer">
+      <canvas id="planCanvas"></canvas>
+
+      <!-- Bandeau d'instruction contextuelle -->
+      <div id="statusPill" class="absolute top-3 left-1/2 -translate-x-1/2 pointer-events-none px-3.5 py-1.5 rounded-full bg-slate-900/90 backdrop-blur border border-emerald-500/30 text-xs text-slate-200 shadow-lg flex items-center gap-2 whitespace-nowrap">
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        <span id="statusText">Plan IMG_2549 chargé (867 × 1292 cm) &bull; Glissez les cloisons au pas de 5 cm</span>
+      </div>
+
+      <!-- Coordonnées curseur -->
+      <div class="absolute bottom-3 left-3 pointer-events-none flex items-center gap-3 px-2.5 py-1 rounded-md bg-slate-900/85 border border-slate-700/70 text-[11px] font-mono text-slate-300">
+        <span id="coordReadout">X: 0 cm &nbsp; Y: 0 cm</span>
+        <span class="text-slate-600">|</span>
+        <span id="scaleReadout">Pas: 5 cm</span>
+      </div>
+    </main>
+
+    <!-- PANNEAU DE PROPRIÉTÉS LATÉRAL (INSPECTEUR) -->
+    <aside class="w-72 shrink-0 bg-cad-panel border-l border-cad-border flex flex-col overflow-y-auto z-10 hidden sm:flex">
+      <div class="p-3 border-b border-cad-border flex items-center justify-between">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="14" y2="14"/><line x1="4" x2="20" y1="7" y2="7"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="14" r="2"/><circle cx="8" cy="21" r="2"/></svg>
+          Inspecteur
+        </h2>
+        <span id="selectionBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Aucun</span>
+      </div>
+
+      <!-- État vide -->
+      <div id="inspectorEmpty" class="p-4 text-center border-b border-cad-border">
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Sélectionnez un mur, une cloison, une porte, une fenêtre ou une étiquette de pièce pour modifier ses propriétés.
+        </p>
+      </div>
+
+      <!-- Formulaire Mur / Ouverture -->
+      <div id="inspectorForm" class="p-3 space-y-3 border-b border-cad-border hidden">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex-1">
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Type</label>
+            <select id="propType" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="wall-ext">Mur extérieur (porteur)</option>
+              <option value="wall-int">Cloison intérieure</option>
+              <option value="door">Porte</option>
+              <option value="window">Fenêtre / Baie vitrée</option>
+            </select>
+          </div>
+          <button id="btnLockItem" title="Verrouiller / Déverrouiller" class="mt-4 p-2 rounded-lg border border-cad-border bg-cad-panel2 text-slate-300 hover:text-white transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </button>
+        </div>
+
+        <!-- Coordonnées X, Y pour murs -->
+        <div id="wrapCoords" class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Origine X (cm)</label>
+            <input type="number" id="propX1" step="5" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Origine Y (cm)</label>
+            <input type="number" id="propY1" step="5" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label id="lblLength" class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Longueur (cm)</label>
+            <input type="number" id="propLength" min="10" max="5000" step="1" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div id="wrapThickness">
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Épaisseur (cm)</label>
+            <input type="number" id="propThickness" min="4" max="100" step="1" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <div id="wrapDoorOpts" class="grid grid-cols-2 gap-2 hidden">
+          <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Modèle</label>
+            <select id="propDoorDouble" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="single">Simple</option>
+              <option value="double">Double</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Ouverture</label>
+            <button id="btnFlipDoor" class="w-full bg-cad-panel2 hover:bg-slate-700 border border-cad-border rounded-lg px-2 py-1.5 text-xs text-emerald-300 font-medium transition">
+              Inverser sens
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btnDuplicateItem" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cad-border text-xs font-medium text-slate-200 transition">
+            Dupliquer
+          </button>
+          <button id="btnDeleteItem" class="px-2 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-medium text-rose-300 transition">
+            Supprimer
+          </button>
+        </div>
+      </div>
+
+      <!-- Formulaire Étiquette de pièce -->
+      <div id="roomForm" class="p-3 space-y-3 border-b border-cad-border hidden">
+        <div>
+          <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Nom de la pièce</label>
+          <input type="text" id="roomName" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Largeur (cm)</label>
+            <input type="number" id="roomW" min="50" max="3000" step="1" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs font-mono text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Hauteur (cm)</label>
+            <input type="number" id="roomH" min="50" max="3000" step="1" class="w-full bg-cad-panel2 border border-cad-border rounded-lg px-2 py-1.5 text-xs font-mono text-white" />
+          </div>
+        </div>
+        <div class="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
+          <span class="text-[11px] text-emerald-200">Surface calculée</span>
+          <span id="roomAreaPreview" class="text-xs font-mono font-bold text-emerald-400">0.00 m²</span>
+        </div>
+        <button id="btnDeleteRoom" class="w-full px-2 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-medium text-rose-300 transition">
+          Supprimer l'étiquette
+        </button>
+      </div>
+
+      <!-- Calque image de fond -->
+      <div class="p-3 border-b border-cad-border space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Calque de fond</h3>
+          <span id="bgStatus" class="text-[10px] text-slate-500 font-mono">Aucun</span>
+        </div>
+        <div id="bgControls" class="space-y-2 opacity-45 pointer-events-none transition">
+          <div class="flex items-center gap-1.5">
+            <button id="btnBgToggleVis" class="flex-1 py-1 rounded bg-cad-panel2 hover:bg-slate-700 border border-cad-border text-[11px] text-slate-200 transition">
+              Masquer
+            </button>
+            <button id="btnBgRemove" class="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] text-rose-300 transition">
+              Retirer
+            </button>
+          </div>
+          <div>
+            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+              <span>Opacité du calque</span>
+              <span id="bgOpacityVal" class="font-mono text-slate-300">30%</span>
+            </div>
+            <input type="range" id="bgOpacity" min="0" max="100" value="30" class="w-full" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Récapitulatif métrique -->
+      <div class="p-3 mt-auto bg-cad-panel2/60">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2">Récapitulatif</h3>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="p-2 rounded-lg bg-cad-panel border border-cad-border">
+            <div class="text-[10px] text-slate-400">Murs ext.</div>
+            <div id="statExtLen" class="font-mono font-semibold text-white">0.00 m</div>
+          </div>
+          <div class="p-2 rounded-lg bg-cad-panel border border-cad-border">
+            <div class="text-[10px] text-slate-400">Cloisons int.</div>
+            <div id="statIntLen" class="font-mono font-semibold text-emerald-300">0.00 m</div>
+          </div>
+          <div class="p-2 rounded-lg bg-cad-panel border border-cad-border">
+            <div class="text-[10px] text-slate-400">Portes</div>
+            <div id="statDoors" class="font-mono font-semibold text-amber-300">0</div>
+          </div>
+          <div class="p-2 rounded-lg bg-cad-panel border border-cad-border">
+            <div class="text-[10px] text-slate-400">Fenêtres</div>
+            <div id="statWindows" class="font-mono font-semibold text-cyan-300">0</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== MODALE « + AJOUTER PLAN » ==================== -->
+  <div id="addPlanModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-cad-panel border border-cad-border rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <!-- Header Modale -->
+      <div class="px-5 py-4 border-b border-cad-border flex items-center justify-between bg-cad-panel2/80">
+        <div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span class="w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm">+</span>
+            Ajouter plan &amp; Vectorisation automatique
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Importez une image de plan pour générer son cloisonnement automatiquement, ou chargez un modèle.
+          </p>
+        </div>
+        <button id="btnCloseAddPlan" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white transition">✕</button>
+      </div>
+
+      <!-- Corps Modale -->
+      <div class="p-5 overflow-y-auto space-y-5">
+        <!-- Choix rapide : Modèle IMG_2549 & Plan vierge -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button id="btnModalLoadImg2549" class="p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-left transition group">
+            <div class="text-xs font-bold text-emerald-300 flex items-center justify-between">
+              <span>Charger le plan IMG_2549</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20">1 clic</span>
+            </div>
+            <p class="text-[11px] text-slate-300 mt-1">
+              T5 &bull; <strong>867 × 1292 cm</strong> (~112 m²). Chambre 1 à 4, Cuisine/Salon ouvert, Sdb 1, Sdb 2 et WC.
+            </p>
+          </button>
+
+          <div class="p-3.5 rounded-xl border border-cad-border bg-cad-panel2 flex flex-col justify-between gap-2">
+            <div class="text-xs font-bold text-white">Nouveau plan vierge</div>
+            <div class="flex items-center gap-2">
+              <input type="number" id="newPlanW" value="900" min="200" max="3000" step="10" class="w-20 bg-cad-panel border border-cad-border rounded px-2 py-1 text-xs font-mono text-white" title="Largeur (cm)" />
+              <span class="text-xs text-slate-500">×</span>
+              <input type="number" id="newPlanH" value="1000" min="200" max="3000" step="10" class="w-20 bg-cad-panel border border-cad-border rounded px-2 py-1 text-xs font-mono text-white" title="Hauteur (cm)" />
+              <span class="text-[10px] text-slate-400">cm</span>
+              <button id="btnCreateBlankPlan" class="ml-auto px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-medium text-white transition">
+                Créer
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="relative flex items-center">
+          <div class="flex-grow border-t border-cad-border"></div>
+          <span class="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">OU importer une image de plan / croquis</span>
+          <div class="flex-grow border-t border-cad-border"></div>
+        </div>
+
+        <!-- Zone Import & Vectorisation -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Gauche : Paramètres & Upload -->
+          <div class="space-y-3">
+            <label for="vectorFileInput" class="block w-full p-4 rounded-xl border-2 border-dashed border-cad-border hover:border-emerald-500/60 bg-cad-panel2/60 cursor-pointer text-center transition">
+              <div class="text-sm font-semibold text-white">Choisir une image (JPG, PNG, WebP)</div>
+              <div class="text-[11px] text-slate-400 mt-1" id="vectorFileName">Aucun fichier sélectionné</div>
+            </label>
+            <input type="file" id="vectorFileInput" accept="image/png,image/jpeg,image/webp" class="hidden" />
+
+            <div class="space-y-2.5 p-3 rounded-xl bg-cad-panel2 border border-cad-border">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+                  <span>Seuil de détection (murs sombres)</span>
+                  <span id="vecThreshVal" class="font-mono text-emerald-400">125</span>
+                </div>
+                <input type="range" id="vecThresh" min="40" max="220" value="125" class="w-full" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+                  <span>Longueur min. d'un mur (px)</span>
+                  <span id="vecMinLenVal" class="font-mono text-emerald-400">28</span>
+                </div>
+                <input type="range" id="vecMinLen" min="10" max="120" value="28" class="w-full" />
+              </div>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Largeur réelle (cm)</label>
+                  <input type="number" id="vecRealWidth" value="867" min="200" max="4000" step="1" class="w-full bg-cad-panel border border-cad-border rounded px-2 py-1 text-xs font-mono text-white" />
+                </div>
+                <div class="flex items-end">
+                  <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pb-1">
+                    <input type="checkbox" id="vecKeepBg" checked class="accent-emerald-500 rounded" />
+                    <span>Fond à 30%</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <button id="btnRunVectorize" disabled class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold text-white shadow-lg shadow-emerald-950/50 transition">
+              Générer le cloisonnement dans l'éditeur
+            </button>
+          </div>
+
+          <!-- Droite : Aperçu détection temps réel -->
+          <div class="flex flex-col">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-semibold text-slate-300">Aperçu de la détection</span>
+              <span id="vecCountBadge" class="text-[10px] font-mono text-emerald-400">0 murs détectés</span>
+            </div>
+            <div class="flex-1 min-h-[220px] rounded-xl bg-black/50 border border-cad-border overflow-hidden flex items-center justify-center relative">
+              <canvas id="vecPreviewCanvas" class="max-w-full max-h-[260px] object-contain"></canvas>
+              <span id="vecEmptyHint" class="text-xs text-slate-500 absolute">Importez un plan pour prévisualiser</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conteneur de notifications Toast -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // CONSTANTES & ÉTAT GLOBAL
+      // =========================================================================
+      const GRID_STEP_CM = 5;     // Pas d'aimantage de 5 cm (comme sur IMG_2549)
+      const SNAP_DIST_CM = 15;
+
+      const canvas = document.getElementById('planCanvas');
+      const ctx = canvas.getContext('2d');
+      const container = document.getElementById('canvasContainer');
+
+      const camera = { x: 433, y: 646, zoom: 0.55 };
+
+      let activeTool = 'select';
+      let snapEnabled = true;
+      let showDimensions = true;
+      let showRoomLabels = true;
+
+      let state = {
+        meta: {
+          app: "Rénov'Plan Studio",
+          compatibleWith: "Rénov'Habitat 3D",
+          version: "2.0.0",
+          unit: "cm"
+        },
+        walls: [],    // { id, type: 'wall-ext'|'wall-int', x1, y1, x2, y2, thickness, locked }
+        openings: [], // { id, type: 'door'|'window', wallId, offset, width, double, flip, locked }
+        rooms: []     // { id, name, x, y, w, h, color }
+      };
+
+      const bg = {
+        img: null,
+        visible: true,
+        opacity: 0.3,
+        x: 0,
+        y: 0,
+        widthCm: 867,
+        heightCm: 1292
+      };
+
+      let history = [];
+      let historyIndex = -1;
+      const MAX_HISTORY = 50;
+
+      let selected = null; // { kind: 'wall'|'opening'|'room', id }
+      let hovered = null;
+      let dragState = null;
+
+      // État de la modale de vectorisation
+      let vecSourceImg = null;
+      let vecDetectedWalls = [];
+
+      // =========================================================================
+      // UTILITAIRES GÉOMÉTRIQUES
+      // =========================================================================
+      const uid = (p) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const snap5 = (v) => Math.round(v / GRID_STEP_CM) * GRID_STEP_CM;
+
+      function screenToWorld(sx, sy) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (sx - rect.width / 2) / camera.zoom + camera.x,
+          y: (sy - rect.height / 2) / camera.zoom + camera.y
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (wx - camera.x) * camera.zoom + rect.width / 2,
+          y: (wy - camera.y) * camera.zoom + rect.height / 2
+        };
+      }
+
+      const getWallById = (id) => state.walls.find(w => w.id === id);
+      const wallLength = (w) => dist(w.x1, w.y1, w.x2, w.y2);
+
+      function projectPointToSegment(px, py, ax, ay, bx, by) {
+        const dx = bx - ax, dy = by - ay;
+        const lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-6) return { x: ax, y: ay, t: 0, d: dist(px, py, ax, ay) };
+        const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
+        const x = ax + t * dx, y = ay + t * dy;
+        return { x, y, t, d: dist(px, py, x, y) };
+      }
+
+      function snapPoint(x, y, excludeWallId = null) {
+        if (!snapEnabled) return { x, y };
+        let best = { x, y, d: SNAP_DIST_CM / Math.max(0.5, camera.zoom * 0.9), found: false };
+        for (const w of state.walls) {
+          if (w.id === excludeWallId) continue;
+          const d1 = dist(x, y, w.x1, w.y1);
+          if (d1 < best.d) best = { x: w.x1, y: w.y1, d: d1, found: true };
+          const d2 = dist(x, y, w.x2, w.y2);
+          if (d2 < best.d) best = { x: w.x2, y: w.y2, d: d2, found: true };
+        }
+        if (best.found) return { x: best.x, y: best.y };
+        return { x: snap5(x), y: snap5(y) };
+      }
+
+      // =========================================================================
+      // TOASTS
+      // =========================================================================
+      function showToast(message, type = 'info') {
+        const box = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const styles = {
+          info: 'bg-slate-900 border-slate-700 text-slate-100',
+          success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+          warn: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
+          error: 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+        };
+        el.className = `toast-enter px-3.5 py-2 rounded-xl border text-xs font-medium shadow-xl backdrop-blur ${styles[type] || styles.info}`;
+        el.textContent = message;
+        box.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, 2800);
+      }
+
+      // =========================================================================
+      // HISTORIQUE (UNDO / REDO)
+      // =========================================================================
+      function pushHistory() {
+        const snap = JSON.stringify(state);
+        if (historyIndex >= 0 && history[historyIndex] === snap) return;
+        history = history.slice(0, historyIndex + 1);
+        history.push(snap);
+        if (history.length > MAX_HISTORY) history.shift();
+        historyIndex = history.length - 1;
+        updateHistoryButtons();
+      }
+
+      function undo() {
+        if (historyIndex <= 0) return;
+        historyIndex--;
+        state = JSON.parse(history[historyIndex]);
+        selected = null;
+        updateInspector(); updateStats(); updateHistoryButtons(); render();
+        showToast('Action annulée');
+      }
+
+      function redo() {
+        if (historyIndex >= history.length - 1) return;
+        historyIndex++;
+        state = JSON.parse(history[historyIndex]);
+        selected = null;
+        updateInspector(); updateStats(); updateHistoryButtons(); render();
+        showToast('Action rétablie');
+      }
+
+      function updateHistoryButtons() {
+        document.getElementById('btnUndo').disabled = historyIndex <= 0;
+        document.getElementById('btnRedo').disabled = historyIndex >= history.length - 1;
+      }
+
+      // =========================================================================
+      // PLAN PRÉDÉFINI EXACT : IMG_2549 (T5 – 867 × 1292 cm)
+      // =========================================================================
+      function loadPlanIMG2549() {
+        state = {
+          meta: {
+            app: "Rénov'Plan Studio",
+            compatibleWith: "Rénov'Habitat 3D",
+            version: "2.0.0",
+            unit: "cm",
+            template: "IMG_2549"
+          },
+          walls: [
+            // Murs extérieurs (épaisseur 20 cm) : 867 × 1292 cm
+            { id: 'w_ext_n', type: 'wall-ext', x1: 0, y1: 0, x2: 867, y2: 0, thickness: 20, locked: false },
+            { id: 'w_ext_e', type: 'wall-ext', x1: 867, y1: 0, x2: 867, y2: 1292, thickness: 20, locked: false },
+            { id: 'w_ext_s', type: 'wall-ext', x1: 867, y1: 1292, x2: 0, y2: 1292, thickness: 20, locked: false },
+            { id: 'w_ext_o', type: 'wall-ext', x1: 0, y1: 1292, x2: 0, y2: 0, thickness: 20, locked: false },
+
+            // Zone Haute (y = 0 à 652 cm) : Chambre 4 | Cuisine/Salon ouvert
+            { id: 'w_int_ch4_sejour', type: 'wall-int', x1: 275, y1: 0, x2: 275, y2: 652, thickness: 10, locked: false },
+
+            // Cloison horizontale principale haute (y = 652 cm)
+            { id: 'w_int_h1', type: 'wall-int', x1: 0, y1: 652, x2: 867, y2: 652, thickness: 10, locked: false },
+
+            // Zone Centrale (y = 652 à 839 cm) : Sdb 2, Sdb 1, WC & Dégagement
+            { id: 'w_int_sdb2', type: 'wall-int', x1: 178, y1: 652, x2: 178, y2: 839, thickness: 10, locked: false },
+            { id: 'w_int_sdb1_g', type: 'wall-int', x1: 275, y1: 652, x2: 275, y2: 839, thickness: 10, locked: false },
+            { id: 'w_int_sdb1_wc', type: 'wall-int', x1: 575, y1: 652, x2: 575, y2: 839, thickness: 10, locked: false },
+            { id: 'w_int_wc_d', type: 'wall-int', x1: 705, y1: 652, x2: 705, y2: 782, thickness: 10, locked: false },
+            { id: 'w_int_wc_b', type: 'wall-int', x1: 575, y1: 782, x2: 705, y2: 782, thickness: 10, locked: false },
+
+            // Cloison horizontale principale basse (y = 839 cm)
+            { id: 'w_int_h2', type: 'wall-int', x1: 0, y1: 839, x2: 867, y2: 839, thickness: 10, locked: false },
+
+            // Zone Basse (y = 839 à 1292 cm) : Chambre 3 | Chambre 2 | Chambre 1
+            { id: 'w_int_ch3_ch2', type: 'wall-int', x1: 282, y1: 839, x2: 282, y2: 1292, thickness: 10, locked: false },
+            { id: 'w_int_ch2_ch1', type: 'wall-int', x1: 562, y1: 839, x2: 562, y2: 1292, thickness: 10, locked: false },
+          ],
+          openings: [
+            // Portes intérieures représentatives
+            { id: 'op_p_ch4', type: 'door', wallId: 'w_int_h1', offset: 0.22, width: 80, double: false, flip: true, locked: false },
+            { id: 'op_p_sdb2', type: 'door', wallId: 'w_int_sdb2', offset: 0.55, width: 73, double: false, flip: false, locked: false },
+            { id: 'op_p_sdb1', type: 'door', wallId: 'w_int_sdb1_g', offset: 0.55, width: 73, double: false, flip: false, locked: false },
+            { id: 'op_p_wc', type: 'door', wallId: 'w_int_wc_b', offset: 0.5, width: 70, double: false, flip: false, locked: false },
+            { id: 'op_p_ch3', type: 'door', wallId: 'w_int_h2', offset: 0.12, width: 80, double: false, flip: false, locked: false },
+            { id: 'op_p_ch2', type: 'door', wallId: 'w_int_h2', offset: 0.50, width: 80, double: false, flip: false, locked: false },
+            { id: 'op_p_ch1', type: 'door', wallId: 'w_int_h2', offset: 0.80, width: 80, double: false, flip: false, locked: false },
+          ],
+          rooms: [
+            { id: 'r_ch4', name: 'Chambre 4', x: 0, y: 0, w: 275, h: 652, color: 'rgba(250, 204, 21, 0.10)' },
+            { id: 'r_sejour', name: 'CUISINE / SALON OUVERT', x: 275, y: 0, w: 592, h: 652, color: 'rgba(16, 185, 129, 0.10)' },
+            { id: 'r_sdb2', name: 'Sdb 2', x: 0, y: 652, w: 178, h: 187, color: 'rgba(56, 189, 248, 0.12)' },
+            { id: 'r_sdb1', name: 'Sdb 1', x: 275, y: 652, w: 300, h: 187, color: 'rgba(56, 189, 248, 0.12)' },
+            { id: 'r_wc', name: 'WC', x: 575, y: 652, w: 130, h: 130, color: 'rgba(245, 158, 11, 0.14)' },
+            { id: 'r_ch3', name: 'Chambre 3', x: 0, y: 839, w: 282, h: 453, color: 'rgba(250, 204, 21, 0.10)' },
+            { id: 'r_ch2', name: 'Chambre 2', x: 282, y: 839, w: 280, h: 453, color: 'rgba(250, 204, 21, 0.10)' },
+            { id: 'r_ch1', name: 'Chambre 1', x: 562, y: 839, w: 305, h: 453, color: 'rgba(250, 204, 21, 0.10)' },
+          ]
+        };
+        selected = null;
+        document.getElementById('statusText').innerHTML = "Plan IMG_2549 chargé (867 × 1292 cm) &bull; Glissez les cloisons au pas de 5 cm";
+        fitView();
+        pushHistory();
+        updateInspector();
+        updateStats();
+        render();
+      }
+
+      function createBlankPlan(wCm, hCm) {
+        state = {
+          meta: { app: "Rénov'Plan Studio", compatibleWith: "Rénov'Habitat 3D", version: "2.0.0", unit: "cm" },
+          walls: [
+            { id: uid('w'), type: 'wall-ext', x1: 0, y1: 0, x2: wCm, y2: 0, thickness: 20, locked: false },
+            { id: uid('w'), type: 'wall-ext', x1: wCm, y1: 0, x2: wCm, y2: hCm, thickness: 20, locked: false },
+            { id: uid('w'), type: 'wall-ext', x1: wCm, y1: hCm, x2: 0, y2: hCm, thickness: 20, locked: false },
+            { id: uid('w'), type: 'wall-ext', x1: 0, y1: hCm, x2: 0, y2: 0, thickness: 20, locked: false },
+          ],
+          openings: [],
+          rooms: [
+            { id: uid('r'), name: 'Pièce principale', x: 0, y: 0, w: wCm, h: hCm, color: 'rgba(16, 185, 129, 0.08)' }
+          ]
+        };
+        selected = null;
+        fitView();
+        pushHistory();
+        updateInspector();
+        updateStats();
+        render();
+        showToast(`Nouveau plan vierge (${wCm} × ${hCm} cm) créé`, 'success');
+      }
+
+      // =========================================================================
+      // VECTORISATION AUTOMATIQUE (DÉTECTION H & V SUR CANVAS)
+      // =========================================================================
+      function runVectorDetection(img, threshold, minLenPx, realWidthCm) {
+        const previewCanvas = document.getElementById('vecPreviewCanvas');
+        const pCtx = previewCanvas.getContext('2d');
+
+        // Mise à l'échelle de travail pour rapidité et propreté (max 420px de large)
+        const maxW = 420;
+        const scale = Math.min(1, maxW / img.width);
+        const w = Math.max(40, Math.round(img.width * scale));
+        const h = Math.max(40, Math.round(img.height * scale));
+        previewCanvas.width = w;
+        previewCanvas.height = h;
+
+        pCtx.drawImage(img, 0, 0, w, h);
+        const imgData = pCtx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        // Matrice binaire (1 = pixel sombre/mur, 0 = fond)
+        const mask = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          mask[i] = lum < threshold ? 1 : 0;
+        }
+
+        const rawSegments = [];
+
+        // 1. Détection des segments HORIZONTAUX (balayage par ligne)
+        for (let y = 2; y < h - 2; y += 3) {
+          let runStart = -1;
+          for (let x = 0; x < w; x++) {
+            const isDark = mask[y * w + x] || (y > 0 && mask[(y - 1) * w + x]);
+            if (isDark) {
+              if (runStart === -1) runStart = x;
+            } else {
+              if (runStart !== -1 && (x - runStart) >= minLenPx) {
+                rawSegments.push({ orient: 'H', x1: runStart, y1: y, x2: x, y2: y });
+              }
+              runStart = -1;
+            }
+          }
+          if (runStart !== -1 && (w - runStart) >= minLenPx) {
+            rawSegments.push({ orient: 'H', x1: runStart, y1: y, x2: w, y2: y });
+          }
+        }
+
+        // 2. Détection des segments VERTICAUX (balayage par colonne)
+        for (let x = 2; x < w - 2; x += 3) {
+          let runStart = -1;
+          for (let y = 0; y < h; y++) {
+            const isDark = mask[y * w + x] || (x > 0 && mask[y * w + (x - 1)]);
+            if (isDark) {
+              if (runStart === -1) runStart = y;
+            } else {
+              if (runStart !== -1 && (y - runStart) >= minLenPx) {
+                rawSegments.push({ orient: 'V', x1: x, y1: runStart, x2: x, y2: y });
+              }
+              runStart = -1;
+            }
+          }
+          if (runStart !== -1 && (h - runStart) >= minLenPx) {
+            rawSegments.push({ orient: 'V', x1: x, y1: runStart, x2: x, y2: h });
+          }
+        }
+
+        // 3. Fusion des segments proches (dédoublonnage)
+        const merged = [];
+        for (const seg of rawSegments) {
+          let found = false;
+          for (const m of merged) {
+            if (m.orient !== seg.orient) continue;
+            if (seg.orient === 'H') {
+              if (Math.abs(m.y1 - seg.y1) <= 9 && !(seg.x2 < m.x1 - 12 || seg.x1 > m.x2 + 12)) {
+                m.x1 = Math.min(m.x1, seg.x1);
+                m.x2 = Math.max(m.x2, seg.x2);
+                m.y1 = m.y2 = Math.round((m.y1 + seg.y1) / 2);
+                found = true; break;
+              }
+            } else {
+              if (Math.abs(m.x1 - seg.x1) <= 9 && !(seg.y2 < m.y1 - 12 || seg.y1 > m.y2 + 12)) {
+                m.y1 = Math.min(m.y1, seg.y1);
+                m.y2 = Math.max(m.y2, seg.y2);
+                m.x1 = m.x2 = Math.round((m.x1 + seg.x1) / 2);
+                found = true; break;
+              }
+            }
+          }
+          if (!found) merged.push({ ...seg });
+        }
+
+        // Dessin de l'aperçu (image atténuée + segments verts détectés)
+        pCtx.fillStyle = 'rgba(9, 14, 21, 0.55)';
+        pCtx.fillRect(0, 0, w, h);
+        pCtx.strokeStyle = '#10b981';
+        pCtx.lineWidth = 2.5;
+        for (const m of merged) {
+          pCtx.beginPath();
+          pCtx.moveTo(m.x1, m.y1);
+          pCtx.lineTo(m.x2, m.y2);
+          pCtx.stroke();
+        }
+
+        // Conversion en coordonnées monde (cm)
+        const cmPerPx = realWidthCm / w;
+        vecDetectedWalls = merged.map(m => {
+          const isOuter = (m.orient === 'H' && (m.y1 < h * 0.1 || m.y1 > h * 0.9)) ||
+                          (m.orient === 'V' && (m.x1 < w * 0.1 || m.x1 > w * 0.9));
+          return {
+            id: uid('w'),
+            type: isOuter ? 'wall-ext' : 'wall-int',
+            x1: snap5(m.x1 * cmPerPx),
+            y1: snap5(m.y1 * cmPerPx),
+            x2: snap5(m.x2 * cmPerPx),
+            y2: snap5(m.y2 * cmPerPx),
+            thickness: isOuter ? 20 : 10,
+            locked: false
+          };
+        });
+
+        document.getElementById('vecCountBadge').textContent = `${vecDetectedWalls.length} murs détectés`;
+        document.getElementById('btnRunVectorize').disabled = vecDetectedWalls.length === 0;
+        return { widthCm: realWidthCm, heightCm: Math.round(h * cmPerPx) };
+      }
+
+      // =========================================================================
+      // RENDU DU CANVAS 2D
+      // =========================================================================
+      function resizeCanvas() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = container.getBoundingClientRect();
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function drawGrid(w, h) {
+        const tl = screenToWorld(0, 0);
+        const br = screenToWorld(w, h);
+
+        if (camera.zoom >= 0.4) {
+          ctx.beginPath();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.05)';
+          ctx.lineWidth = 1;
+          for (let x = Math.floor(tl.x / 20) * 20; x <= br.x; x += 20) {
+            const sx = worldToScreen(x, 0).x; ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+          }
+          for (let y = Math.floor(tl.y / 20) * 20; y <= br.y; y += 20) {
+            const sy = worldToScreen(0, y).y; ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+          }
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.12)';
+        ctx.lineWidth = 1;
+        for (let x = Math.floor(tl.x / 100) * 100; x <= br.x; x += 100) {
+          const sx = worldToScreen(x, 0).x; ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+        }
+        for (let y = Math.floor(tl.y / 100) * 100; y <= br.y; y += 100) {
+          const sy = worldToScreen(0, y).y; ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+        }
+        ctx.stroke();
+      }
+
+      function drawBackgroundImage() {
+        if (!bg.img || !bg.visible) return;
+        const p = worldToScreen(bg.x, bg.y);
+        ctx.save();
+        ctx.globalAlpha = bg.opacity;
+        ctx.drawImage(bg.img, p.x, p.y, bg.widthCm * camera.zoom, bg.heightCm * camera.zoom);
+        ctx.restore();
+      }
+
+      function drawRooms() {
+        if (!showRoomLabels) return;
+        for (const r of state.rooms) {
+          const p = worldToScreen(r.x, r.y);
+          const rw = r.w * camera.zoom;
+          const rh = r.h * camera.zoom;
+          const isSel = selected?.kind === 'room' && selected.id === r.id;
+
+          ctx.save();
+          ctx.fillStyle = r.color || 'rgba(16, 185, 129, 0.08)';
+          ctx.fillRect(p.x, p.y, rw, rh);
+          if (isSel) {
+            ctx.strokeStyle = '#34d399';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 3]);
+            ctx.strokeRect(p.x, p.y, rw, rh);
+            ctx.setLineDash([]);
+          }
+
+          if (rw > 45 && rh > 28) {
+            const cx = p.x + rw / 2;
+            const cy = p.y + rh / 2;
+            const area = ((r.w / 100) * (r.h / 100)).toFixed(2);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = '700 12px "Inter", sans-serif';
+            ctx.fillStyle = isSel ? '#6ee7b7' : '#e2e8f0';
+            ctx.fillText(r.name, cx, cy - 8);
+            ctx.font = '500 10px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(`${area} m² (${Math.round(r.w)} cm)`, cx, cy + 8);
+          }
+          ctx.restore();
+        }
+      }
+
+      function drawWall(w, isSelected, isHovered) {
+        const p1 = worldToScreen(w.x1, w.y1);
+        const p2 = worldToScreen(w.x2, w.y2);
+        const thickPx = Math.max(4, w.thickness * camera.zoom);
+        const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+        ctx.save();
+        ctx.translate(p1.x, p1.y);
+        ctx.rotate(angle);
+
+        const isExt = w.type === 'wall-ext';
+        if (isExt) {
+          ctx.fillStyle = isSelected ? '#065f46' : '#0f3d2e';
+          ctx.strokeStyle = isSelected ? '#34d399' : (isHovered ? '#6ee7b7' : '#10b981');
+        } else {
+          ctx.fillStyle = isSelected ? '#0284c7' : '#1e3a34';
+          ctx.strokeStyle = isSelected ? '#38bdf8' : (isHovered ? '#34d399' : '#059669');
+        }
+        ctx.lineWidth = isSelected ? 2.2 : 1.4;
+        ctx.fillRect(0, -thickPx / 2, lenPx, thickPx);
+        ctx.strokeRect(0, -thickPx / 2, lenPx, thickPx);
+        ctx.restore();
+
+        if (showDimensions && lenPx > 32) {
+          const lenCm = Math.round(wallLength(w));
+          const label = `${lenCm} cm`;
+          const mx = (p1.x + p2.x) / 2;
+          const my = (p1.y + p2.y) / 2;
+
+          ctx.save();
+          ctx.font = '600 10px "JetBrains Mono", monospace';
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = isSelected ? 'rgba(6, 78, 59, 0.95)' : 'rgba(15, 23, 42, 0.90)';
+          ctx.strokeStyle = isSelected ? '#34d399' : 'rgba(16, 185, 129, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(mx - tw / 2 - 4, my - 8, tw + 8, 16, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isSelected ? '#ecfdf5' : '#a7f3d0';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, mx, my + 0.5);
+          ctx.restore();
+        }
+
+        if (isSelected && !w.locked) {
+          for (const pt of [p1, p2]) {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
+            ctx.fillStyle = '#10b981';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawOpening(op, isSelected) {
+        const w = getWallById(op.wallId);
+        if (!w) return;
+        const angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+        const cx = w.x1 + (w.x2 - w.x1) * op.offset;
+        const cy = w.y1 + (w.y2 - w.y1) * op.offset;
+        const sc = worldToScreen(cx, cy);
+        const widthPx = op.width * camera.zoom;
+        const thickPx = Math.max(6, w.thickness * camera.zoom);
+
+        ctx.save();
+        ctx.translate(sc.x, sc.y);
+        ctx.rotate(angle);
+
+        ctx.fillStyle = '#0b111a';
+        ctx.fillRect(-widthPx / 2, -thickPx / 2 - 1, widthPx, thickPx + 2);
+
+        if (op.type === 'window') {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+          ctx.fillRect(-widthPx / 2, -thickPx / 2, widthPx, thickPx);
+          ctx.strokeStyle = isSelected ? '#7dd3fc' : '#38bdf8';
+          ctx.lineWidth = isSelected ? 2 : 1.5;
+          ctx.strokeRect(-widthPx / 2, -thickPx / 2, widthPx, thickPx);
+        } else {
+          const dir = op.flip ? -1 : 1;
+          ctx.strokeStyle = isSelected ? '#fcd34d' : '#f59e0b';
+          ctx.lineWidth = isSelected ? 2.2 : 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-widthPx / 2, 0);
+          ctx.lineTo(-widthPx / 2, dir * widthPx);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.setLineDash([3, 3]);
+          ctx.arc(-widthPx / 2, 0, widthPx, dir > 0 ? 0 : -Math.PI / 2, dir > 0 ? Math.PI / 2 : 0);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
+      function render(forExport = false) {
+        const rect = canvas.getBoundingClientRect();
+        const w = rect.width, h = rect.height;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = forExport ? '#090e15' : '#0b111a';
+        ctx.fillRect(0, 0, w, h);
+
+        if (!forExport) drawGrid(w, h);
+        drawBackgroundImage();
+        drawRooms();
+
+        for (const wall of state.walls) {
+          drawWall(wall, !forExport && selected?.kind === 'wall' && selected.id === wall.id, !forExport && hovered?.kind === 'wall' && hovered.id === wall.id);
+        }
+        for (const op of state.openings) {
+          drawOpening(op, !forExport && selected?.kind === 'opening' && selected.id === op.id);
+        }
+
+        if (!forExport && dragState?.mode === 'draw-wall') {
+          const p1 = worldToScreen(dragState.x1, dragState.y1);
+          const p2 = worldToScreen(dragState.x2, dragState.y2);
+          ctx.save();
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
+
+      // =========================================================================
+      // HIT TEST & INTERACTIONS
+      // =========================================================================
+      function hitTest(wx, wy) {
+        const tol = 12 / camera.zoom;
+        if (selected?.kind === 'wall') {
+          const w = getWallById(selected.id);
+          if (w && !w.locked) {
+            if (dist(wx, wy, w.x1, w.y1) <= tol * 1.4) return { kind: 'handle-start', id: w.id };
+            if (dist(wx, wy, w.x2, w.y2) <= tol * 1.4) return { kind: 'handle-end', id: w.id };
+          }
+        }
+        for (const op of state.openings) {
+          const w = getWallById(op.wallId);
+          if (!w) continue;
+          const cx = w.x1 + (w.x2 - w.x1) * op.offset;
+          const cy = w.y1 + (w.y2 - w.y1) * op.offset;
+          if (dist(wx, wy, cx, cy) <= Math.max(op.width / 2, tol)) return { kind: 'opening', id: op.id };
+        }
+        for (let i = state.walls.length - 1; i >= 0; i--) {
+          const w = state.walls[i];
+          const proj = projectPointToSegment(wx, wy, w.x1, w.y1, w.x2, w.y2);
+          if (proj.d <= Math.max(w.thickness / 2, tol)) return { kind: 'wall', id: w.id };
+        }
+        for (let i = state.rooms.length - 1; i >= 0; i--) {
+          const r = state.rooms[i];
+          if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+            return { kind: 'room', id: r.id };
+          }
+        }
+        return null;
+      }
+
+      function findNearestWall(wx, wy, maxDistCm = 45) {
+        let best = null;
+        for (const w of state.walls) {
+          const proj = projectPointToSegment(wx, wy, w.x1, w.y1, w.x2, w.y2);
+          if (proj.d < maxDistCm && (!best || proj.d < best.proj.d)) best = { wall: w, proj };
+        }
+        return best;
+      }
+
+      function getCanvasPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        const pos = getCanvasPos(e);
+        const world = screenToWorld(pos.x, pos.y);
+        canvas.setPointerCapture(e.pointerId);
+
+        if (e.button === 1 || e.button === 2 || activeTool === 'pan') {
+          dragState = { mode: 'pan', startX: e.clientX, startY: e.clientY, camX: camera.x, camY: camera.y };
+          return;
+        }
+
+        if (activeTool === 'wall-ext' || activeTool === 'wall-int') {
+          const s = snapPoint(world.x, world.y);
+          dragState = { mode: 'draw-wall', type: activeTool, x1: s.x, y1: s.y, x2: s.x, y2: s.y };
+          return;
+        }
+
+        if (activeTool === 'door' || activeTool === 'window') {
+          const hit = findNearestWall(world.x, world.y, 45);
+          if (!hit) { showToast("Cliquez sur un mur pour placer l'ouverture.", 'warn'); return; }
+          const newOp = {
+            id: uid('op'), type: activeTool, wallId: hit.wall.id,
+            offset: clamp(hit.proj.t, 0.1, 0.9),
+            width: activeTool === 'door' ? 80 : 120,
+            double: false, flip: false, locked: false
+          };
+          state.openings.push(newOp);
+          selected = { kind: 'opening', id: newOp.id };
+          pushHistory(); updateInspector(); updateStats(); render();
+          return;
+        }
+
+        if (activeTool === 'room') {
+          const r = { id: uid('r'), name: 'Nouvelle pièce', x: snap5(world.x - 100), y: snap5(world.y - 100), w: 200, h: 200, color: 'rgba(16, 185, 129, 0.10)' };
+          state.rooms.push(r);
+          selected = { kind: 'room', id: r.id };
+          pushHistory(); updateInspector(); render();
+          return;
+        }
+
+        if (activeTool === 'erase') {
+          const hit = hitTest(world.x, world.y);
+          if (hit) deleteEntity(hit.kind === 'handle-start' || hit.kind === 'handle-end' ? 'wall' : hit.kind, hit.id);
+          return;
+        }
+
+        const hit = hitTest(world.x, world.y);
+        if (!hit) { selected = null; updateInspector(); render(); return; }
+
+        if (hit.kind === 'handle-start' || hit.kind === 'handle-end') {
+          dragState = { mode: hit.kind, wallId: hit.id };
+          return;
+        }
+        if (hit.kind === 'opening') {
+          selected = { kind: 'opening', id: hit.id };
+          const op = state.openings.find(o => o.id === hit.id);
+          if (op && !op.locked) dragState = { mode: 'move-opening', id: op.id };
+          updateInspector(); render(); return;
+        }
+        if (hit.kind === 'wall') {
+          selected = { kind: 'wall', id: hit.id };
+          const w = getWallById(hit.id);
+          if (w && !w.locked) {
+            dragState = { mode: 'move-wall', wallId: w.id, startX: world.x, startY: world.y, orig: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 } };
+          }
+          updateInspector(); render(); return;
+        }
+        if (hit.kind === 'room') {
+          selected = { kind: 'room', id: hit.id };
+          updateInspector(); render();
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const pos = getCanvasPos(e);
+        const world = screenToWorld(pos.x, pos.y);
+        document.getElementById('coordReadout').innerHTML = `X: ${Math.round(world.x)} cm &nbsp; Y: ${Math.round(world.y)} cm`;
+
+        if (!dragState) { hovered = hitTest(world.x, world.y); render(); return; }
+
+        if (dragState.mode === 'pan') {
+          camera.x = dragState.camX - (e.clientX - dragState.startX) / camera.zoom;
+          camera.y = dragState.camY - (e.clientY - dragState.startY) / camera.zoom;
+          render(); return;
+        }
+        if (dragState.mode === 'draw-wall') {
+          const s = snapPoint(world.x, world.y);
+          dragState.x2 = s.x; dragState.y2 = s.y; render(); return;
+        }
+        if (dragState.mode === 'handle-start' || dragState.mode === 'handle-end') {
+          const w = getWallById(dragState.wallId);
+          if (!w) return;
+          const s = snapPoint(world.x, world.y, w.id);
+          if (dragState.mode === 'handle-start') { w.x1 = s.x; w.y1 = s.y; }
+          else { w.x2 = s.x; w.y2 = s.y; }
+          updateStats(); render(); return;
+        }
+        if (dragState.mode === 'move-wall') {
+          const w = getWallById(dragState.wallId);
+          if (!w) return;
+          const dx = snapEnabled ? snap5(world.x - dragState.startX) : (world.x - dragState.startX);
+          const dy = snapEnabled ? snap5(world.y - dragState.startY) : (world.y - dragState.startY);
+          w.x1 = dragState.orig.x1 + dx; w.y1 = dragState.orig.y1 + dy;
+          w.x2 = dragState.orig.x2 + dx; w.y2 = dragState.orig.y2 + dy;
+          render(); return;
+        }
+        if (dragState.mode === 'move-opening') {
+          const op = state.openings.find(o => o.id === dragState.id);
+          if (!op) return;
+          const w = getWallById(op.wallId);
+          if (!w) return;
+          op.offset = clamp(projectPointToSegment(world.x, world.y, w.x1, w.y1, w.x2, w.y2).t, 0.08, 0.92);
+          render();
+        }
+      });
+
+      canvas.addEventListener('pointerup', () => {
+        if (!dragState) return;
+        if (dragState.mode === 'draw-wall' && dist(dragState.x1, dragState.y1, dragState.x2, dragState.y2) >= 15) {
+          const newW = {
+            id: uid('w'), type: dragState.type,
+            x1: dragState.x1, y1: dragState.y1, x2: dragState.x2, y2: dragState.y2,
+            thickness: dragState.type === 'wall-ext' ? 20 : 10, locked: false
+          };
+          state.walls.push(newW);
+          selected = { kind: 'wall', id: newW.id };
+          pushHistory(); updateInspector(); updateStats();
+        } else if (['handle-start', 'handle-end', 'move-wall', 'move-opening'].includes(dragState.mode)) {
+          pushHistory(); updateInspector(); updateStats();
+        }
+        dragState = null; render();
+      });
+
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        const pos = getCanvasPos(e);
+        const before = screenToWorld(pos.x, pos.y);
+        camera.zoom = clamp(camera.zoom * factor, 0.15, 4.5);
+        const after = screenToWorld(pos.x, pos.y);
+        camera.x += before.x - after.x; camera.y += before.y - after.y;
+        document.getElementById('zoomLabel').textContent = `${Math.round(camera.zoom * 100)}%`;
+        render();
+      }, { passive: false });
+
+      function fitView() {
+        if (!state.walls.length) { camera.x = 433; camera.y = 646; camera.zoom = 0.55; return; }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const w of state.walls) {
+          minX = Math.min(minX, w.x1, w.x2); maxX = Math.max(maxX, w.x1, w.x2);
+          minY = Math.min(minY, w.y1, w.y2); maxY = Math.max(maxY, w.y1, w.y2);
+        }
+        const rect = canvas.getBoundingClientRect();
+        camera.x = (minX + maxX) / 2;
+        camera.y = (minY + maxY) / 2;
+        camera.zoom = clamp(Math.min(rect.width / (maxX - minX + 180), rect.height / (maxY - minY + 180)), 0.18, 2.5);
+        document.getElementById('zoomLabel').textContent = `${Math.round(camera.zoom * 100)}%`;
+        render();
+      }
+
+      // =========================================================================
+      // INSPECTEUR & STATS
+      // =========================================================================
+      function updateInspector() {
+        const empty = document.getElementById('inspectorEmpty');
+        const form = document.getElementById('inspectorForm');
+        const rForm = document.getElementById('roomForm');
+        const badge = document.getElementById('selectionBadge');
+
+        empty.classList.add('hidden'); form.classList.add('hidden'); rForm.classList.add('hidden');
+        if (!selected) { empty.classList.remove('hidden'); badge.textContent = 'Aucun'; return; }
+
+        if (selected.kind === 'room') {
+          const r = state.rooms.find(x => x.id === selected.id);
+          if (!r) { selected = null; return updateInspector(); }
+          rForm.classList.remove('hidden'); badge.textContent = 'Pièce';
+          document.getElementById('roomName').value = r.name;
+          document.getElementById('roomW').value = Math.round(r.w);
+          document.getElementById('roomH').value = Math.round(r.h);
+          document.getElementById('roomAreaPreview').textContent = `${((r.w / 100) * (r.h / 100)).toFixed(2)} m²`;
+          return;
+        }
+
+        form.classList.remove('hidden');
+        if (selected.kind === 'wall') {
+          const w = getWallById(selected.id);
+          if (!w) { selected = null; return updateInspector(); }
+          badge.textContent = w.type === 'wall-ext' ? 'Mur ext.' : 'Cloison';
+          document.getElementById('propType').value = w.type;
+          document.getElementById('propX1').value = Math.round(w.x1);
+          document.getElementById('propY1').value = Math.round(w.y1);
+          document.getElementById('lblLength').textContent = 'Longueur (cm)';
+          document.getElementById('propLength').value = Math.round(wallLength(w));
+          document.getElementById('propThickness').value = Math.round(w.thickness);
+          document.getElementById('wrapCoords').classList.remove('hidden');
+          document.getElementById('wrapThickness').classList.remove('hidden');
+          document.getElementById('wrapDoorOpts').classList.add('hidden');
+        } else {
+          const op = state.openings.find(o => o.id === selected.id);
+          if (!op) { selected = null; return updateInspector(); }
+          badge.textContent = op.type === 'door' ? 'Porte' : 'Fenêtre';
+          document.getElementById('propType').value = op.type;
+          document.getElementById('lblLength').textContent = 'Largeur (cm)';
+          document.getElementById('propLength').value = Math.round(op.width);
+          document.getElementById('wrapCoords').classList.add('hidden');
+          document.getElementById('wrapThickness').classList.add('hidden');
+          document.getElementById('wrapDoorOpts').classList.toggle('hidden', op.type !== 'door');
+          document.getElementById('propDoorDouble').value = op.double ? 'double' : 'single';
+        }
+      }
+
+      function updateStats() {
+        let ext = 0, int = 0;
+        for (const w of state.walls) {
+          if (w.type === 'wall-ext') ext += wallLength(w);
+          else int += wallLength(w);
+        }
+        document.getElementById('statExtLen').textContent = `${(ext / 100).toFixed(2)} m`;
+        document.getElementById('statIntLen').textContent = `${(int / 100).toFixed(2)} m`;
+        document.getElementById('statDoors').textContent = state.openings.filter(o => o.type === 'door').length;
+        document.getElementById('statWindows').textContent = state.openings.filter(o => o.type === 'window').length;
+      }
+
+      function deleteEntity(kind, id) {
+        if (kind === 'wall') {
+          state.walls = state.walls.filter(w => w.id !== id);
+          state.openings = state.openings.filter(o => o.wallId !== id);
+        } else if (kind === 'opening') {
+          state.openings = state.openings.filter(o => o.id !== id);
+        } else if (kind === 'room') {
+          state.rooms = state.rooms.filter(r => r.id !== id);
+        }
+        if (selected?.id === id) selected = null;
+        pushHistory(); updateInspector(); updateStats(); render();
+      }
+
+      // =========================================================================
+      // ÉVÉNEMENTS UI & MODALE « + AJOUTER PLAN »
+      // =========================================================================
+      function setTool(tool) {
+        activeTool = tool;
+        document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+        canvas.style.cursor = tool === 'pan' ? 'grab' : (tool === 'select' ? 'default' : 'crosshair');
+      }
+      document.querySelectorAll('.tool-btn').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+
+      document.getElementById('btnUndo').addEventListener('click', undo);
+      document.getElementById('btnRedo').addEventListener('click', redo);
+      document.getElementById('btnZoomIn').addEventListener('click', () => { camera.zoom = clamp(camera.zoom * 1.2, 0.15, 4.5); document.getElementById('zoomLabel').textContent = `${Math.round(camera.zoom * 100)}%`; render(); });
+      document.getElementById('btnZoomOut').addEventListener('click', () => { camera.zoom = clamp(camera.zoom / 1.2, 0.15, 4.5); document.getElementById('zoomLabel').textContent = `${Math.round(camera.zoom * 100)}%`; render(); });
+      document.getElementById('btnFitView').addEventListener('click', fitView);
+      document.getElementById('btnLoadImg2549').addEventListener('click', () => { loadPlanIMG2549(); showToast('Plan IMG_2549 chargé', 'success'); });
+
+      document.getElementById('btnToggleSnap').addEventListener('click', e => { snapEnabled = !snapEnabled; e.currentTarget.classList.toggle('opacity-40', !snapEnabled); });
+      document.getElementById('btnToggleDims').addEventListener('click', e => { showDimensions = !showDimensions; e.currentTarget.classList.toggle('opacity-40', !showDimensions); render(); });
+      document.getElementById('btnToggleLabels').addEventListener('click', e => { showRoomLabels = !showRoomLabels; e.currentTarget.classList.toggle('opacity-40', !showRoomLabels); render(); });
+
+      // Modale + Ajouter plan
+      const addPlanModal = document.getElementById('addPlanModal');
+      document.getElementById('btnOpenAddPlan').addEventListener('click', () => { addPlanModal.classList.remove('hidden'); addPlanModal.classList.add('flex'); });
+      document.getElementById('btnCloseAddPlan').addEventListener('click', () => { addPlanModal.classList.add('hidden'); addPlanModal.classList.remove('flex'); });
+      document.getElementById('btnModalLoadImg2549').addEventListener('click', () => {
+        loadPlanIMG2549();
+        addPlanModal.classList.add('hidden'); addPlanModal.classList.remove('flex');
+        showToast('Plan modèle IMG_2549 chargé avec succès !', 'success');
+      });
+      document.getElementById('btnCreateBlankPlan').addEventListener('click', () => {
+        const w = parseInt(document.getElementById('newPlanW').value, 10) || 900;
+        const h = parseInt(document.getElementById('newPlanH').value, 10) || 1000;
+        createBlankPlan(w, h);
+        addPlanModal.classList.add('hidden'); addPlanModal.classList.remove('flex');
+      });
+
+      // Import image dans la modale & vectorisation
+      const vecFileInput = document.getElementById('vectorFileInput');
+      const refreshVecPreview = () => {
+        if (!vecSourceImg) return;
+        const th = parseInt(document.getElementById('vecThresh').value, 10);
+        const ml = parseInt(document.getElementById('vecMinLen').value, 10);
+        const rw = parseInt(document.getElementById('vecRealWidth').value, 10) || 867;
+        document.getElementById('vecThreshVal').textContent = th;
+        document.getElementById('vecMinLenVal').textContent = ml;
+        runVectorDetection(vecSourceImg, th, ml, rw);
+      };
+
+      vecFileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        document.getElementById('vectorFileName').textContent = file.name;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            vecSourceImg = img;
+            document.getElementById('vecEmptyHint').classList.add('hidden');
+            refreshVecPreview();
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('vecThresh').addEventListener('input', refreshVecPreview);
+      document.getElementById('vecMinLen').addEventListener('input', refreshVecPreview);
+      document.getElementById('vecRealWidth').addEventListener('change', refreshVecPreview);
+
+      document.getElementById('btnRunVectorize').addEventListener('click', () => {
+        if (!vecSourceImg || !vecDetectedWalls.length) return;
+        const rw = parseInt(document.getElementById('vecRealWidth').value, 10) || 867;
+        const dims = runVectorDetection(vecSourceImg, parseInt(document.getElementById('vecThresh').value, 10), parseInt(document.getElementById('vecMinLen').value, 10), rw);
+
+        state.walls = vecDetectedWalls.map(w => ({ ...w }));
+        state.openings = [];
+        state.rooms = [];
+
+        if (document.getElementById('vecKeepBg').checked) {
+          bg.img = vecSourceImg;
+          bg.visible = true;
+          bg.opacity = 0.3;
+          bg.x = 0; bg.y = 0;
+          bg.widthCm = dims.widthCm;
+          bg.heightCm = dims.heightCm;
+          document.getElementById('bgStatus').textContent = 'Actif';
+          document.getElementById('bgControls').classList.remove('opacity-45', 'pointer-events-none');
+          document.getElementById('bgOpacity').value = 30;
+          document.getElementById('bgOpacityVal').textContent = '30%';
+        }
+
+        addPlanModal.classList.add('hidden'); addPlanModal.classList.remove('flex');
+        selected = null;
+        fitView(); pushHistory(); updateInspector(); updateStats(); render();
+        showToast(`${state.walls.length} murs et cloisons générés automatiquement !`, 'success');
+      });
+
+      // Calque de fond
+      document.getElementById('bgOpacity').addEventListener('input', (e) => {
+        bg.opacity = parseInt(e.target.value, 10) / 100;
+        document.getElementById('bgOpacityVal').textContent = `${e.target.value}%`;
+        render();
+      });
+      document.getElementById('btnBgToggleVis').addEventListener('click', (e) => {
+        bg.visible = !bg.visible; e.target.textContent = bg.visible ? 'Masquer' : 'Afficher'; render();
+      });
+      document.getElementById('btnBgRemove').addEventListener('click', () => {
+        bg.img = null; document.getElementById('bgStatus').textContent = 'Aucun';
+        document.getElementById('bgControls').classList.add('opacity-45', 'pointer-events-none'); render();
+      });
+
+      // Inspecteur actions
+      document.getElementById('propLength').addEventListener('change', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!selected || isNaN(val) || val < 10) return;
+        if (selected.kind === 'wall') {
+          const w = getWallById(selected.id);
+          if (!w) return;
+          const ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+          w.x2 = w.x1 + Math.cos(ang) * val; w.y2 = w.y1 + Math.sin(ang) * val;
+        } else {
+          const op = state.openings.find(o => o.id === selected.id);
+          if (op) op.width = val;
+        }
+        pushHistory(); updateStats(); render();
+      });
+      document.getElementById('propThickness').addEventListener('change', (e) => {
+        if (selected?.kind !== 'wall') return;
+        const w = getWallById(selected.id);
+        if (w) w.thickness = clamp(parseFloat(e.target.value) || 10, 4, 100);
+        pushHistory(); render();
+      });
+      document.getElementById('btnDeleteItem').addEventListener('click', () => { if (selected) deleteEntity(selected.kind, selected.id); });
+      document.getElementById('btnDeleteRoom').addEventListener('click', () => { if (selected?.kind === 'room') deleteEntity('room', selected.id); });
+      document.getElementById('btnFlipDoor').addEventListener('click', () => {
+        const op = state.openings.find(o => o.id === selected?.id);
+        if (op) { op.flip = !op.flip; pushHistory(); render(); }
+      });
+      document.getElementById('roomName').addEventListener('change', (e) => {
+        const r = state.rooms.find(x => x.id === selected?.id);
+        if (r) { r.name = e.target.value; pushHistory(); render(); }
+      });
+      document.getElementById('roomW').addEventListener('change', (e) => {
+        const r = state.rooms.find(x => x.id === selected?.id);
+        if (r) { r.w = parseFloat(e.target.value) || r.w; updateInspector(); pushHistory(); render(); }
+      });
+      document.getElementById('roomH').addEventListener('change', (e) => {
+        const r = state.rooms.find(x => x.id === selected?.id);
+        if (r) { r.h = parseFloat(e.target.value) || r.h; updateInspector(); pushHistory(); render(); }
+      });
+
+      // Exports JSON & PNG
+      document.getElementById('btnExportJson').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'plan_renov_habitat.json'; a.click();
+        URL.revokeObjectURL(url); showToast('Export JSON téléchargé', 'success');
+      });
+      document.getElementById('btnExportPng').addEventListener('click', () => {
+        render(true);
+        const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'renov_plan.png'; a.click();
+        render(false); showToast('Image PNG exportée', 'success');
+      });
+
+      const jsonInput = document.getElementById('jsonFileInput');
+      document.getElementById('btnImportJson').addEventListener('click', () => jsonInput.click());
+      jsonInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const p = JSON.parse(ev.target.result);
+            if (Array.isArray(p.walls)) {
+              state = { meta: p.meta || {}, walls: p.walls, openings: p.openings || [], rooms: p.rooms || [] };
+              selected = null; fitView(); pushHistory(); updateInspector(); updateStats(); render();
+              showToast('Plan JSON importé', 'success');
+            }
+          } catch { showToast('Fichier JSON invalide', 'error'); }
+        };
+        reader.readAsText(file); e.target.value = '';
+      });
+
+      // Raccourcis clavier
+      window.addEventListener('keydown', (e) => {
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+        if (e.key === 'Delete' || e.key === 'Backspace') { if (selected) deleteEntity(selected.kind, selected.id); return; }
+        const map = { v: 'select', h: 'pan', m: 'wall-ext', c: 'wall-int', p: 'door', f: 'window', r: 'room', e: 'erase' };
+        if (map[e.key.toLowerCase()]) setTool(map[e.key.toLowerCase()]);
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+      window.onload = () => {
+        resizeCanvas();
+        loadPlanIMG2549();
+      };
+    })();
+  </script>
+</body>
+</html>
